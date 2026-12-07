@@ -3,10 +3,12 @@ name = "routemind"
 version = "0.0.1"
 description = "자연어로 요청하는 배송 최적화 어시스턴트 (포트폴리오)"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
+    "highspy>=1.16.1",
     "numpy>=1.26",
     "pandas>=2.1",
+    "pulp>=4.3",
 ]
 
 [dependency-groups]
