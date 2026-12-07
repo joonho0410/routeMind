@@ -1,8 +1,11 @@
+import itertools
+
 import pandas as pd
+import pulp
 import pytest
 
 from data.generate import Config, generate
-from optimizer.location.cflp import build_sets, load_sets
+from optimizer.location.cflp import CFLPParams, build_model, build_sets, load_sets
 
 
 @pytest.fixture
@@ -34,3 +37,50 @@ def test_seed42_data_has_4355_allowed_pairs(tmp_path):
     assert sum(len(v) for v in s.customers_of.values()) == len(s.allowed)
     assert all(s.hubs_of[i] for i in s.customers)  # 배정할 허브가 없는 고객은 없다
 
+
+# ------------------------------------------------------------- 모델
+
+
+@pytest.fixture
+def toy_params(toy):
+    # H1(냉장)은 비싸고 작으며, H2는 싸지만 냉장 고객을 못 받는다.
+    # H1 용량 25kg이면 C2(냉장, 10kg) 외에 고객 하나만 더 받을 수 있다.
+    return CFLPParams(
+        fixed_cost={"H1": 100.0, "H2": 30.0},
+        capacity={"H1": 25.0, "H2": 100.0},
+        demand={"C1": 10.0, "C2": 10.0, "C3": 10.0},
+        dist={("C1", "H1"): 1.0, ("C1", "H2"): 5.0, ("C2", "H1"): 2.0, ("C3", "H1"): 1.0, ("C3", "H2"): 1.0},
+    )
+
+
+def _brute_force(sets, params, alpha):
+    """가능한 배정을 전부 나열해 최소 비용을 구한다 (작은 예제 검증용)."""
+    best = float("inf")
+    for choice in itertools.product(*(sets.hubs_of[i] for i in sets.customers)):
+        load = {j: 0.0 for j in sets.hubs}
+        for i, j in zip(sets.customers, choice):
+            load[j] += params.demand[i]
+        if any(load[j] > params.capacity[j] for j in sets.hubs):
+            continue
+        cost = sum(params.fixed_cost[j] for j in set(choice))
+        cost += sum(alpha * params.demand[i] * params.dist[i, j] for i, j in zip(sets.customers, choice))
+        best = min(best, cost)
+    return best
+
+
+def test_model_size_with_and_without_linking(toy, toy_params):
+    strong = build_model(toy, toy_params, alpha=1.0, linking=True)
+    weak = build_model(toy, toy_params, alpha=1.0, linking=False)
+    assert strong.prob.numVariables() == weak.prob.numVariables() == 2 + 5  # y 2개 + x 5개
+    assert strong.prob.numConstraints() == 3 + 2 + 5  # 배정 + 용량 + 연결
+    assert weak.prob.numConstraints() == 3 + 2
+
+
+@pytest.mark.parametrize("linking", [True, False])
+@pytest.mark.parametrize("alpha", [0.1, 1.0, 10.0])
+def test_toy_optimum_matches_brute_force(toy, toy_params, linking, alpha):
+    m = build_model(toy, toy_params, alpha=alpha, linking=linking)
+    st = m.prob.solve(pulp.HiGHS(msg=False))
+    assert st.status == pulp.LpSolveStatus.Optimal
+    assert st.objective == pytest.approx(_brute_force(toy, toy_params, alpha))
+    assert m.x["C2", "H1"].value() == pytest.approx(1.0)  # 냉장 고객은 냉장 허브로
