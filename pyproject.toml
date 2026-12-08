@@ -5,6 +5,7 @@ description = "자연어로 요청하는 배송 최적화 어시스턴트 (포�
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "folium>=1.0.0",
     "highspy>=1.16.1",
     "numpy>=1.26",
     "pandas>=2.1",
