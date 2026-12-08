@@ -29,3 +29,16 @@ def test_scenario_row_has_table_columns():
     none = {"status": "Infeasible", "alpha": 50.0, "time_s": 0.01, "opened": None}
     row = to_row("base", "toy", 42, none)
     assert list(row) == COLUMNS and row["objective"] == "" and "Infeasible" in row["note"]
+
+
+def test_scale_demand_and_not_nearest():
+    from experiments.cflp_scenarios import not_nearest, scale_demand
+    from optimizer.location.cflp import CFLPParams
+
+    params = CFLPParams(fixed_cost={}, capacity={}, demand={"C1": 10.0, "C2": 5.0}, dist={})
+    assert scale_demand(params, 1.2).demand == {"C1": 12.0, "C2": 6.0}
+    assert params.demand == {"C1": 10.0, "C2": 5.0}  # 원본은 그대로
+
+    dist = pd.DataFrame({"H1": [1.0, 1.0], "H2": [5.0, 9.0], "H3": [0.5, 9.0]}, index=["C1", "C2"])
+    r = {"opened": ["H1", "H2"], "assign": {"C1": "H2", "C2": "H1"}}  # C1은 H1이 더 가까운데 H2로 (H3는 닫힘)
+    assert not_nearest(r, dist) == ["C1"]
