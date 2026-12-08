@@ -106,3 +106,12 @@ def test_run_scenario_reports_infeasible(toy, toy_params):
     r = run_scenario(toy, tiny, alpha=1.0)
     assert r["status"] != "Optimal"
     assert r["opened"] is None and r["total_cost"] is None
+
+
+def test_run_scenario_closed_hub(toy, toy_params):
+    # H2를 닫으면 H1 하나로 30kg를 받아야 하는데 용량이 25kg라 불가능
+    assert run_scenario(toy, toy_params, alpha=1.0, closed=["H2"])["status"] == "Infeasible"
+    # H1 용량을 늘리면 H1 하나만 열고 모두 H1로
+    big = CFLPParams(**{**toy_params.__dict__, "capacity": {"H1": 100.0, "H2": 100.0}})
+    r = run_scenario(toy, big, alpha=1.0, closed=["H2"])
+    assert r["opened"] == ["H1"] and set(r["assign"].values()) == {"H1"}

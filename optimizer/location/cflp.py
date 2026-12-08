@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -143,15 +144,25 @@ def build_model(sets: CFLPSets, params: CFLPParams, alpha: float, linking: bool 
 
 
 def run_scenario(
-    sets: CFLPSets, params: CFLPParams, alpha: float, linking: bool = True, time_limit: float = 600.0
+    sets: CFLPSets,
+    params: CFLPParams,
+    alpha: float,
+    linking: bool = True,
+    time_limit: float = 600.0,
+    closed: Iterable[str] = (),
 ) -> dict:
     """모델을 만들어 풀고, 시나리오 비교에 필요한 값을 사전으로 돌려준다.
+
+    closed: 강제로 닫을 허브 (y_j = 0). "이 허브를 못 쓰면 비용이 얼마나 오르나" 분석용.
 
     비용은 솔버 목적함수 값을 그대로 쓰지 않고 해(y, x)에서 다시 계산한다.
     그래야 고정비 + 수송비 = 총비용이 정확히 맞고, 두 항을 따로 비교할 수 있다.
     해가 없으면(Infeasible 등) 해에서 나오는 값은 모두 None이다.
     """
     m = build_model(sets, params, alpha=alpha, linking=linking)
+    prob = m.prob  # CFLPModel은 frozen이라 m.prob += ... 처럼 속성에 다시 대입할 수 없다
+    for j in closed:
+        prob += m.y[j] == 0, f"closed_{j}"
     st = m.prob.solve(pulp.HiGHS(gapRel=0, msg=False, timeLimit=time_limit))
 
     result: dict = {
