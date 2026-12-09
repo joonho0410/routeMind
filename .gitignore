@@ -6,6 +6,8 @@ __pycache__/
 
 # 생성 데이터 (시드로 재현)
 data/generated/
+# 인터랙티브 지도 (experiments.cflp_scenarios로 재현, README에는 PNG만)
+docs/maps/*.html
 
 # OS / 에디터
 .DS_Store

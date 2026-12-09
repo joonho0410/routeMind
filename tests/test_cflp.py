@@ -5,7 +5,7 @@ import pulp
 import pytest
 
 from data.generate import Config, generate
-from optimizer.location.cflp import CFLPParams, build_model, build_sets, load_sets
+from optimizer.location.cflp import CFLPParams, build_model, build_sets, load_sets, run_scenario
 
 
 @pytest.fixture
@@ -84,3 +84,34 @@ def test_toy_optimum_matches_brute_force(toy, toy_params, linking, alpha):
     assert st.status == pulp.LpSolveStatus.Optimal
     assert st.objective == pytest.approx(_brute_force(toy, toy_params, alpha))
     assert m.x["C2", "H1"].value() == pytest.approx(1.0)  # 냉장 고객은 냉장 허브로
+
+
+# ------------------------------------------------------------- 시나리오
+
+
+@pytest.mark.parametrize("alpha", [0.1, 1.0, 10.0])
+def test_run_scenario_cost_breakdown(toy, toy_params, alpha):
+    r = run_scenario(toy, toy_params, alpha=alpha)
+    assert r["status"] == "Optimal"
+    assert r["fixed_cost"] + r["transport_cost"] == r["total_cost"]
+    assert r["total_cost"] == pytest.approx(_brute_force(toy, toy_params, alpha), abs=1)
+    assert r["fixed_cost"] == sum(toy_params.fixed_cost[j] for j in r["opened"])
+    assert "H1" in r["opened"] and r["n_opened"] == len(r["opened"])  # 냉장 고객 때문에 H1은 반드시 연다
+    assert sum(r["load_kg"].values()) == pytest.approx(sum(toy_params.demand.values()))
+    assert all(0 < u <= 1 for u in r["utilization"].values())
+
+
+def test_run_scenario_reports_infeasible(toy, toy_params):
+    tiny = CFLPParams(**{**toy_params.__dict__, "capacity": {"H1": 1.0, "H2": 1.0}})
+    r = run_scenario(toy, tiny, alpha=1.0)
+    assert r["status"] != "Optimal"
+    assert r["opened"] is None and r["total_cost"] is None
+
+
+def test_run_scenario_closed_hub(toy, toy_params):
+    # H2를 닫으면 H1 하나로 30kg를 받아야 하는데 용량이 25kg라 불가능
+    assert run_scenario(toy, toy_params, alpha=1.0, closed=["H2"])["status"] == "Infeasible"
+    # H1 용량을 늘리면 H1 하나만 열고 모두 H1로
+    big = CFLPParams(**{**toy_params.__dict__, "capacity": {"H1": 100.0, "H2": 100.0}})
+    r = run_scenario(toy, big, alpha=1.0, closed=["H2"])
+    assert r["opened"] == ["H1"] and set(r["assign"].values()) == {"H1"}
